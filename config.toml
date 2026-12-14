@@ -1,0 +1,7 @@
+active_theme = "cyberpunk"
+monitor_mode = "PerMonitor"
+auto_pause_fullscreen = true
+auto_start = true
+target_fps = 30
+
+[monitor_themes]

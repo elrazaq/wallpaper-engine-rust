@@ -1,0 +1,204 @@
+name = "cyberpunk"
+background_color = [
+    6,
+    4,
+    12,
+    255,
+]
+accent_color = [
+    224,
+    0,
+    214,
+    255,
+]
+text_color = [
+    240,
+    235,
+    255,
+    255,
+]
+muted_color = [
+    165,
+    110,
+    185,
+    255,
+]
+border_width = 2.0
+
+[[widgets]]
+id = "life"
+title = "NIGHT TRAIN"
+z_index = 1
+visible = true
+show_frame = true
+
+[widgets.rect]
+x = 0.0
+y = 0.0
+w = 0.3199999928474426
+h = 0.7200000286102295
+
+[widgets.kind]
+type = "Visual"
+media_path = "assets/themes/cyberpunk/media/city_left.gif"
+pixel_art = true
+cyberpunk_tint = false
+
+[[widgets]]
+id = "audio"
+title = "AUDIO"
+z_index = 2
+visible = true
+show_frame = true
+
+[widgets.rect]
+x = 0.3199999928474426
+y = 0.0
+w = 0.3799999952316284
+h = 0.27000001072883606
+
+[widgets.kind]
+type = "Audio"
+bar_count = 48
+cyberpunk_thumbnail = true
+show_status = true
+
+[[widgets]]
+id = "calendar"
+title = "CALENDAR"
+z_index = 2
+visible = true
+show_frame = true
+
+[widgets.rect]
+x = 0.699999988079071
+y = 0.0
+w = 0.30000001192092896
+h = 0.27000001072883606
+
+[widgets.kind]
+type = "Calendar"
+show_mini_month = true
+
+[[widgets]]
+id = "log"
+title = "LOG"
+z_index = 2
+visible = true
+show_frame = true
+
+[widgets.rect]
+x = 0.3199999928474426
+y = 0.27000001072883606
+w = 0.3799999952316284
+h = 0.44999998807907104
+
+[widgets.kind]
+type = "Log"
+max_rows = 18
+refresh_ms = 1500
+
+[[widgets]]
+id = "eyes"
+title = "EYES"
+z_index = 5
+visible = true
+show_frame = true
+
+[widgets.rect]
+x = 0.3050000071525574
+y = 0.3499999940395355
+w = 0.20499999821186066
+h = 0.3700000047683716
+
+[widgets.kind]
+type = "Visual"
+media_path = "assets/themes/cyberpunk/media/eyes.gif"
+pixel_art = true
+cyberpunk_tint = false
+
+[[widgets]]
+id = "numbers"
+title = "NUMBERS"
+z_index = 6
+visible = true
+show_frame = true
+
+[widgets.rect]
+x = 0.6650000214576721
+y = 0.27000001072883606
+w = 0.20000000298023224
+h = 0.27000001072883606
+
+[widgets.kind]
+type = "Numbers"
+columns = 3
+rows = 9
+refresh_ms = 180
+
+[[widgets]]
+id = "city_right"
+title = "LAKE"
+z_index = 1
+visible = true
+show_frame = false
+
+[widgets.rect]
+x = 0.699999988079071
+y = 0.27000001072883606
+w = 0.30000001192092896
+h = 0.7300000190734863
+
+[widgets.kind]
+type = "Visual"
+media_path = "assets/themes/cyberpunk/media/city_right.gif"
+pixel_art = true
+cyberpunk_tint = false
+
+[[widgets]]
+id = "countdown"
+title = "COUNTDOWN"
+z_index = 2
+visible = true
+show_frame = true
+
+[widgets.rect]
+x = 0.0
+y = 0.7200000286102295
+w = 0.3199999928474426
+h = 0.2800000011920929
+
+[widgets.kind]
+type = "Countdown"
+
+[[widgets.kind.targets]]
+label = "New Year 2027"
+target_iso = "2027-01-01T00:00:00+07:00"
+
+[[widgets.kind.targets]]
+label = "System Cycle"
+target_iso = "2026-12-31T23:59:59+07:00"
+
+[[widgets]]
+id = "world_clock"
+title = "WORLD CLOCK"
+z_index = 2
+visible = true
+show_frame = true
+
+[widgets.rect]
+x = 0.3199999928474426
+y = 0.7200000286102295
+w = 0.3799999952316284
+h = 0.2800000011920929
+
+[widgets.kind]
+type = "WorldClock"
+
+[[widgets.kind.zones]]
+label = "TYO"
+tz = "Asia/Tokyo"
+
+[[widgets.kind.zones]]
+label = "NYC"
+tz = "America/New_York"
