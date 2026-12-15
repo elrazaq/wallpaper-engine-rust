@@ -67,7 +67,7 @@ impl SharedProviders {
         let mut s = Self {
             spectrum: AudioSpectrum::start(48),
             smtc: SmtcMonitor::start(),
-            net_log: NetworkTaskLog::new(20, 1500),
+            net_log: NetworkTaskLog::new(40, 1500),
             numbers_grid: Vec::new(),
             last_numbers_tick: Instant::now() - Duration::from_secs(10),
             bars_buf: vec![0.0; 48],
@@ -283,15 +283,32 @@ impl GdiBackbuffer {
         }
     }
 
+    pub fn reset_swapchain(&mut self, hwnd: HWND) {
+        self.swap_chain = None;
+        self.d3d_ctx = None;
+        unsafe {
+            let (d3d_ctx, swap_chain) =
+                create_d3d11_swapchain(hwnd, self.width as u32, self.height as u32);
+            self.d3d_ctx = d3d_ctx;
+            self.swap_chain = swap_chain;
+        }
+    }
+
     pub fn render_and_blit(
         &self,
         hwnd: HWND,
         theme: &ThemeConfig,
         providers: &mut SharedProviders,
         now: Instant,
-    ) {
+    ) -> bool {
         let bg = rgb(theme.background_color);
         let accent = rgb(theme.accent_color);
+        let dark_border = rgb([
+            (theme.accent_color[0] as f32 * 0.35) as u8,
+            (theme.accent_color[1] as f32 * 0.35) as u8,
+            (theme.accent_color[2] as f32 * 0.35) as u8,
+            255,
+        ]);
         let text_col = rgb(theme.text_color);
         let muted = rgb(theme.muted_color);
 
@@ -340,7 +357,21 @@ impl GdiBackbuffer {
                         true,
                     );
                     self.stroke_rect(rx, ry, rw, rh, bw, accent);
-                    (rx + bw, ry + title_h, rw - bw * 2, rh - title_h - bw)
+                    // Subtle darker inner hairline border for depth
+                    self.stroke_rect(
+                        rx + bw,
+                        ry + title_h,
+                        rw - bw * 2,
+                        rh - title_h - bw,
+                        1,
+                        dark_border,
+                    );
+                    (
+                        rx + bw + 1,
+                        ry + title_h + 1,
+                        rw - bw * 2 - 2,
+                        rh - title_h - bw - 2,
+                    )
                 } else {
                     self.fill_rect(rx, ry, rw, rh, bg);
                     (rx, ry, rw, rh)
@@ -406,12 +437,18 @@ impl GdiBackbuffer {
                             0,
                         );
                     }
-                    let _ = sc.Present(1, DXGI_PRESENT(0));
+                    let hr = sc.Present(1, DXGI_PRESENT(0));
+                    if hr.is_err() {
+                        crate::win32::workerw::debug_log(&format!("Present failed: {:?}", hr));
+                        return false;
+                    }
                 }
+                true
             } else {
                 let win_dc = GetDC(hwnd);
                 let _ = BitBlt(win_dc, 0, 0, self.width, self.height, self.mem_dc, 0, 0, SRCCOPY);
                 ReleaseDC(hwnd, win_dc);
+                true
             }
         }
     }
@@ -532,7 +569,7 @@ impl GdiBackbuffer {
         text_col: u32,
         muted: u32,
     ) {
-        let pad = 12;
+        let pad = (h / 16).clamp(10, 18);
         let ix = x + pad;
         let iy = y + pad;
         let iw = w - pad * 2;
@@ -552,32 +589,34 @@ impl GdiBackbuffer {
             &session.artist
         };
 
-        self.draw_text(ix, iy, iw, 22, title, text_col, self.font_md, false);
-        self.draw_text(ix, iy + 22, iw, 18, artist, muted, self.font_sm, false);
+        self.draw_text(ix, iy, iw, 26, title, text_col, self.font_lg, false);
+        self.draw_text(ix, iy + 28, iw, 20, artist, muted, self.font_md, false);
 
-        let thumb_sz = (ih - 66).clamp(44, 78);
-        let ty = iy + 46;
+        let top_area = 54;
+        let bot_area = 24;
+        let thumb_sz = (ih - top_area - bot_area).clamp(56, 165);
+        let ty = iy + top_area;
         if let Some((tw, th, data)) = thumb {
             self.blit_bgra(ix, ty, thumb_sz, thumb_sz, tw as i32, th as i32, data);
         } else {
             self.fill_rect(ix, ty, thumb_sz, thumb_sz, 0x001C0814);
-            self.draw_text(ix, ty, thumb_sz, thumb_sz, "♪", accent, self.font_lg, true);
+            self.draw_text(ix, ty, thumb_sz, thumb_sz, "♪", accent, self.font_xl, true);
         }
         self.stroke_rect(ix, ty, thumb_sz, thumb_sz, 1, accent);
 
-        let sx = ix + thumb_sz + 12;
-        let sw = iw - thumb_sz - 12;
+        let sx = ix + thumb_sz + 14;
+        let sw = iw - thumb_sz - 14;
         if sw > 16 && !bars.is_empty() {
             let step = sw as f32 / bars.len() as f32;
             let bar_w = (step * 0.72).max(2.0) as i32;
             for (i, &val) in bars.iter().enumerate() {
-                let bh = ((val * thumb_sz as f32) as i32).max(2);
+                let bh = ((val * thumb_sz as f32) as i32).max(3);
                 let bx = sx + (i as f32 * step) as i32;
                 self.fill_rect(bx, ty + thumb_sz - bh, bar_w, bh, accent);
             }
         }
 
-        self.draw_text(ix, iy + ih - 16, iw, 16, &session.status, muted, self.font_sm, false);
+        self.draw_text(ix, iy + ih - 18, iw, 18, &session.status, muted, self.font_sm, false);
     }
 
     unsafe fn draw_calendar(
@@ -604,22 +643,22 @@ impl GdiBackbuffer {
         self.draw_text(ix, iy + line_h, clock_w, line_h, &format!("{:02}", now.minute()), text_col, self.font_cal_clock, false);
         self.draw_text(ix, iy + line_h * 2, clock_w, line_h, &format!("{:02}", now.second()), text_col, self.font_cal_clock, false);
 
-        // Pixel-art sun icon next to hour
-        let sun_cx = ix + clock_w + 8;
-        let sun_cy = iy + line_h / 2;
-        let r = (line_h / 5).clamp(6, 12);
-        self.fill_rect(sun_cx - r, sun_cy - r, r * 2, r * 2, accent);
-        self.fill_rect(sun_cx - 2, sun_cy - r - 6, 4, 4, accent);
-        self.fill_rect(sun_cx - 2, sun_cy + r + 2, 4, 4, accent);
-        self.fill_rect(sun_cx - r - 6, sun_cy - 2, 4, 4, accent);
-        self.fill_rect(sun_cx + r + 2, sun_cy - 2, 4, 4, accent);
+        // Detailed 16-bit Sun (06:00-17:59) or Crescent Moon + Stars (18:00-05:59)
+        let icon_cx = ix + clock_w + 18;
+        let icon_cy = iy + line_h / 2;
+        let is_day = (6..18).contains(&now.hour());
+        if is_day {
+            self.draw_16bit_sun(icon_cx, icon_cy, accent);
+        } else {
+            self.draw_16bit_moon(icon_cx, icon_cy, accent, text_col);
+        }
 
-        // Day number & Month name in center
-        let mid_x = ix + clock_w + 36;
-        let mid_w = (w / 3).max(120);
+        // Day number, Month name, and Year in center
+        let mid_x = ix + clock_w + 48;
+        let mid_w = (w / 3).max(130);
         self.draw_text(
             mid_x + mid_w / 3,
-            iy + line_h - 6,
+            iy + line_h / 2 - 4,
             mid_w / 2,
             line_h,
             &format!("{:02}", now.day()),
@@ -629,12 +668,22 @@ impl GdiBackbuffer {
         );
         self.draw_text(
             mid_x,
-            iy + line_h * 2 - 8,
+            iy + line_h + line_h / 2 - 4,
             mid_w,
             line_h,
             &now.format("%B").to_string(),
             text_col,
             self.font_cal_month,
+            false,
+        );
+        self.draw_text(
+            mid_x + mid_w / 4,
+            iy + line_h * 2 + 4,
+            mid_w / 2,
+            line_h / 2 + 8,
+            &format!("{}", now.year()),
+            muted,
+            self.font_lg,
             false,
         );
 
@@ -680,23 +729,28 @@ impl GdiBackbuffer {
         text_col: u32,
         muted: u32,
     ) {
-        let ix = x + 8;
+        let ix = x + 10;
         let iy = y + 8;
-        let iw = w - 16;
-        self.fill_rect(ix, iy, iw, 20, 0x00523E46);
-        self.draw_text(ix + 4, iy, 68, 20, "TIME", text_col, self.font_sm, false);
-        self.draw_text(ix + 76, iy, 64, 20, "ID", text_col, self.font_sm, false);
-        self.draw_text(ix + 144, iy, iw - 148, 20, "TASK", text_col, self.font_sm, false);
+        let iw = w - 20;
+        let col_time_w = (iw / 6).clamp(70, 96);
+        let col_id_w = (iw / 7).clamp(64, 88);
+        let col_task_x = ix + col_time_w + col_id_w + 12;
 
-        let mut row_y = iy + 24;
+        self.fill_rect(ix, iy, iw, 22, 0x00523E46);
+        self.draw_text(ix + 6, iy, col_time_w, 22, "TIME", text_col, self.font_sm, false);
+        self.draw_text(ix + col_time_w + 8, iy, col_id_w, 22, "ID", text_col, self.font_sm, false);
+        self.draw_text(col_task_x, iy, iw - (col_task_x - ix) - 4, 22, "TASK", text_col, self.font_sm, false);
+
+        let mut row_y = iy + 26;
+        let row_h = 19;
         for entry in entries.iter().rev() {
-            if row_y + 16 > y + h - 6 {
+            if row_y + row_h > y + h - 6 {
                 break;
             }
-            self.draw_text(ix + 4, row_y, 68, 16, &entry.time, muted, self.font_sm, false);
-            self.draw_text(ix + 76, row_y, 64, 16, &entry.id, accent, self.font_sm, false);
-            self.draw_text(ix + 144, row_y, iw - 148, 16, &entry.task, text_col, self.font_sm, false);
-            row_y += 17;
+            self.draw_text(ix + 6, row_y, col_time_w, row_h, &entry.time, muted, self.font_sm, false);
+            self.draw_text(ix + col_time_w + 8, row_y, col_id_w, row_h, &entry.id, accent, self.font_sm, false);
+            self.draw_text(col_task_x, row_y, iw - (col_task_x - ix) - 4, row_h, &entry.task, text_col, self.font_sm, false);
+            row_y += row_h;
         }
     }
 
@@ -737,6 +791,44 @@ impl GdiBackbuffer {
                 );
             }
         }
+    }
+
+    unsafe fn draw_16bit_sun(&self, cx: i32, cy: i32, accent: u32) {
+        let gold = 0x0064DCFF; // warm 16-bit gold (COLORREF 0x00BBGGRR)
+        let core = 0x00B4F5FF;
+        // Outer glow & core disk
+        self.fill_rect(cx - 8, cy - 8, 16, 16, accent);
+        self.fill_rect(cx - 6, cy - 6, 12, 12, gold);
+        self.fill_rect(cx - 3, cy - 3, 6, 6, core);
+        // 8 pixel rays (cardinal + diagonal)
+        for &(dx, dy, rw, rh) in &[
+            (-2, -16, 4, 6),
+            (-2, 10, 4, 6),
+            (-16, -2, 6, 4),
+            (10, -2, 6, 4),
+            (-12, -12, 4, 4),
+            (8, -12, 4, 4),
+            (-12, 8, 4, 4),
+            (8, 8, 4, 4),
+        ] {
+            self.fill_rect(cx + dx, cy + dy, rw, rh, gold);
+        }
+    }
+
+    unsafe fn draw_16bit_moon(&self, cx: i32, cy: i32, accent: u32, star_col: u32) {
+        let moon_light = 0x00FFE8C8; // soft cyan-silver moonlight
+        let moon_mid = 0x00E890C0;
+        let bg = 0x000C0406;
+        // 16-bit crescent moon
+        self.fill_rect(cx - 10, cy - 10, 20, 20, moon_mid);
+        self.fill_rect(cx - 8, cy - 8, 16, 16, moon_light);
+        // Carve inner crescent shadow
+        self.fill_rect(cx - 2, cy - 10, 12, 14, bg);
+        self.fill_rect(cx + 2, cy - 6, 8, 10, bg);
+        // Tiny 16-bit twinkling stars around moon
+        self.fill_rect(cx + 12, cy - 12, 3, 3, star_col);
+        self.fill_rect(cx + 14, cy + 4, 2, 2, accent);
+        self.fill_rect(cx - 14, cy + 10, 2, 2, star_col);
     }
 
     unsafe fn draw_world_clock(

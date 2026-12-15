@@ -28,10 +28,10 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_MENU};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetClassNameW, GetCursorPos,
-    GetForegroundWindow, GetWindowLongPtrW, PeekMessageW, PostQuitMessage, RegisterClassW,
-    SetWindowLongPtrW, TranslateMessage, CW_USEDEFAULT, GWLP_USERDATA, MSG, PM_REMOVE,
-    SW_SHOWNOACTIVATE, WM_DESTROY, WM_ERASEBKGND, WM_PAINT, WNDCLASSW, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_VISIBLE,
+    GetForegroundWindow, GetParent, GetWindowLongPtrW, IsWindowVisible, PeekMessageW,
+    PostQuitMessage, RegisterClassW, SetWindowLongPtrW, TranslateMessage, CW_USEDEFAULT,
+    GWLP_USERDATA, MSG, PM_REMOVE, SW_SHOWNOACTIVATE, WM_DESTROY, WM_ERASEBKGND, WM_PAINT,
+    WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_VISIBLE,
 };
 
 struct MonitorCanvas {
@@ -287,7 +287,7 @@ fn main() {
     let mut theme = ThemeConfig::load_or_create(&theme_path(&app_cfg.active_theme));
 
     let tray = AppTray::create(win32::autostart::is_autostart_enabled()).ok();
-    let canvases = create_monitor_canvases(&app_cfg, windowed);
+    let mut canvases = create_monitor_canvases(&app_cfg, windowed);
     unsafe {
         for c in &canvases {
             SetWindowLongPtrW(c.hwnd, GWLP_USERDATA, (&c.backbuffer as *const GdiBackbuffer) as isize);
@@ -299,6 +299,9 @@ fn main() {
     let mut fullscreen_paused = false;
     let mut rendered_first = false;
     let mut last_fs_check = Instant::now() - Duration::from_secs(5);
+    let mut last_health_check = Instant::now();
+    let mut last_loop_tick = Instant::now();
+    let mut pending_reattach_at: Option<Instant> = None;
     let mut last_frame = Instant::now() - Duration::from_secs(1);
     let mut prev_lbutton = false;
     let mut drag = EyesDragState {
@@ -334,23 +337,48 @@ fn main() {
                             app_cfg = AppConfig::load_or_default(&cfg_path);
                             theme = ThemeConfig::load_or_create(&theme_path(&app_cfg.active_theme));
                             providers.clear_media_cache();
+                            NEEDS_REATTACH.store(true, Ordering::Relaxed);
                         }
                         TrayAction::Exit => break 'main_loop,
                     }
                 }
             }
 
+            let now = Instant::now();
+
+            // Detect sleep/wake via wall-clock gap (>4s) since WS_CHILD windows don't receive WM_POWERBROADCAST
+            if now.duration_since(last_loop_tick) > Duration::from_secs(4) {
+                win32::workerw::debug_log("Detected sleep/wake time jump, scheduling re-attach");
+                pending_reattach_at = Some(now + Duration::from_millis(1500));
+            }
+            last_loop_tick = now;
+
+            // Periodic health check in case Explorer/Progman restarted
+            if !windowed && now.duration_since(last_health_check) >= Duration::from_secs(3) {
+                last_health_check = now;
+                let broken = canvases.iter().any(|c| {
+                    GetParent(c.hwnd).is_err() || !IsWindowVisible(c.hwnd).as_bool()
+                });
+                if broken {
+                    NEEDS_REATTACH.store(true, Ordering::Relaxed);
+                }
+            }
+
+            if pending_reattach_at.is_some_and(|t| now >= t) {
+                pending_reattach_at = None;
+                NEEDS_REATTACH.store(true, Ordering::Relaxed);
+            }
+
             if NEEDS_REATTACH.swap(false, Ordering::Relaxed) {
                 if !windowed {
-                    for c in &canvases {
+                    for c in &mut canvases {
                         let _ = win32::workerw::attach_to_desktop(c.hwnd, c.x, c.y, c.width, c.height);
+                        c.backbuffer.reset_swapchain(c.hwnd);
                     }
                 }
                 rendered_first = false;
-                win32::workerw::debug_log("Re-attached after sleep/display change");
+                win32::workerw::debug_log("Re-attached and reset swapchain");
             }
-
-            let now = Instant::now();
             if !windowed
                 && app_cfg.auto_pause_fullscreen
                 && now.duration_since(last_fs_check) >= Duration::from_millis(500)
@@ -370,8 +398,14 @@ fn main() {
             {
                 last_frame = now;
                 providers.update(now);
+                let mut present_failed = false;
                 for c in &canvases {
-                    c.backbuffer.render_and_blit(c.hwnd, &theme, &mut providers, now);
+                    if !c.backbuffer.render_and_blit(c.hwnd, &theme, &mut providers, now) {
+                        present_failed = true;
+                    }
+                }
+                if present_failed {
+                    NEEDS_REATTACH.store(true, Ordering::Relaxed);
                 }
                 if !rendered_first {
                     rendered_first = true;

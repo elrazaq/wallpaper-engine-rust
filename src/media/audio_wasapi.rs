@@ -74,17 +74,19 @@ pub fn compute_spectrum_bars(samples: &[f32], bar_count: usize, prev_bars: &[f32
 
     fft.process(&mut buffer);
 
-    let usable_bins = FFT_SIZE / 2;
+    let usable_bins = (FFT_SIZE / 2).min(340); // focus on 40Hz–16kHz where music & voice live
     let mut out = vec![0.0f32; bar_count];
     for b in 0..bar_count {
-        let lo_frac = (b as f32 / bar_count as f32).powf(1.8);
-        let hi_frac = ((b + 1) as f32 / bar_count as f32).powf(1.8);
+        let lo_frac = (b as f32 / bar_count as f32).powf(1.25);
+        let hi_frac = ((b + 1) as f32 / bar_count as f32).powf(1.25);
         let start = ((lo_frac * usable_bins as f32) as usize).max(1).min(usable_bins - 1);
         let end = ((hi_frac * usable_bins as f32) as usize).max(start + 1).min(usable_bins);
 
         let mut peak = 0.0f32;
         for bin in start..end {
-            let mag = buffer[bin].norm() / (FFT_SIZE as f32 * 0.25);
+            // Slight high-frequency tilt so treble bars remain lively
+            let tilt = 1.0 + (bin as f32 / usable_bins as f32) * 2.2;
+            let mag = (buffer[bin].norm() * tilt) / (FFT_SIZE as f32 * 0.22);
             if mag > peak {
                 peak = mag;
             }

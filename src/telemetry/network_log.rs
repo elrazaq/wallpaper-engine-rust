@@ -20,13 +20,23 @@ pub struct NetworkTaskLog {
 impl NetworkTaskLog {
     pub fn new(max_rows: usize, refresh_ms: u64) -> Self {
         let mut instance = Self {
-            entries: VecDeque::with_capacity(max_rows.max(16)),
+            entries: VecDeque::with_capacity(max_rows.max(32)),
             last_refresh: Instant::now() - Duration::from_secs(10),
             refresh_interval: Duration::from_millis(refresh_ms.max(250)),
             max_rows: max_rows.max(8),
             cursor: 0,
         };
-        instance.poll();
+        // Pre-fill initial rows so LOG panel looks full immediately on startup
+        let procs = enumerate_processes_win32();
+        let timestamp = Local::now().format("%H:%M:%S").to_string();
+        for (pid, name) in procs.iter().take(instance.max_rows) {
+            instance.push_entry(LogEntry {
+                time: timestamp.clone(),
+                id: format!("{:06}", pid),
+                task: format!("Service Host: {}", name),
+            });
+            instance.cursor = instance.cursor.wrapping_add(1);
+        }
         instance
     }
 

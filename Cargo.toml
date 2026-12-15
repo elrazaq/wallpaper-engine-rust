@@ -1,6 +1,6 @@
 [package]
 name = "wallpaper-engine-rust"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Ultra-low-RAM Windows Wallpaper Engine in Rust with Cyberpunk modular widgets"
 
