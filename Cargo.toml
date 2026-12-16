@@ -2,6 +2,7 @@
 name = "wallpaper-engine-rust"
 version = "0.1.1"
 edition = "2021"
+license = "MIT"
 description = "Ultra-low-RAM Windows Wallpaper Engine in Rust with Cyberpunk modular widgets"
 
 [dependencies]
